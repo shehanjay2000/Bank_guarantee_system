@@ -1,4 +1,5 @@
 let currentType = null;
+let toastTimer = null;
 
 /* STEP 1 — Select letter type */
 function selectType(type) {
@@ -167,6 +168,32 @@ function fmtDateLong(v) {
   return `${d}${sfx} ${dt.toLocaleString('default',{month:'long'})} ${dt.getFullYear()}`;
 }
 
+function validateRequiredFields(fieldIds, message) {
+  const fields = fieldIds.map(id => document.getElementById(id));
+  fields.forEach(field => field?.removeAttribute('aria-invalid'));
+
+  const firstMissing = fields.find(field => !field || !field.value.trim());
+  if (!firstMissing) return true;
+
+  fields.filter(field => field && !field.value.trim())
+    .forEach(field => field.setAttribute('aria-invalid', 'true'));
+  showToast(message, 'error');
+  firstMissing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  firstMissing.focus({ preventScroll: true });
+  return false;
+}
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('[aria-invalid="true"]') && event.target.value.trim()) {
+    event.target.removeAttribute('aria-invalid');
+  }
+});
+document.addEventListener('change', (event) => {
+  if (event.target.matches('[aria-invalid="true"]') && event.target.value.trim()) {
+    event.target.removeAttribute('aria-invalid');
+  }
+});
+
 /*  STEP 2 — Generate letter */
 async function generateLetter() {
   const btn = document.getElementById('btn-label');
@@ -178,10 +205,72 @@ async function generateLetter() {
     else if (currentType === 'releasing') await handleReleasing();
   } catch(e) {
     console.error(e);
-    alert('Error: ' + e.message);
+    showToast(`Could not prepare the letter: ${e.message}`, 'error');
   }
 
   btn.textContent = 'Generate letter (.docx)';
+}
+
+function showLetterPreview(letter) {
+  const overlay = document.getElementById('letter-preview');
+  const content = document.getElementById('preview-content');
+  const downloadButton = document.getElementById('preview-download');
+
+  content.innerHTML = '';
+  downloadButton.disabled = true;
+  downloadButton.textContent = 'Preparing preview…';
+  overlay.classList.remove('hidden');
+  document.body.classList.add('preview-open');
+
+  if (!window.mammoth) {
+    content.textContent = 'The preview service could not be loaded. Close this screen and try again after checking your internet connection.';
+    downloadButton.disabled = false;
+    downloadButton.textContent = 'Download anyway (.docx)';
+  } else {
+    letter.blob.arrayBuffer()
+      .then(arrayBuffer => window.mammoth.convertToHtml({ arrayBuffer }))
+      .then(result => {
+        content.innerHTML = result.value || '<p>The document has no previewable text.</p>';
+        downloadButton.disabled = false;
+        downloadButton.textContent = 'Download letter (.docx)';
+      })
+      .catch(error => {
+        console.error('Unable to render letter preview:', error);
+        content.textContent = 'The letter preview could not be rendered. Close this screen and try again.';
+        downloadButton.disabled = false;
+        downloadButton.textContent = 'Download anyway (.docx)';
+      });
+  }
+
+  return new Promise(resolve => {
+    const finish = (shouldDownload) => {
+      overlay.classList.add('hidden');
+      document.body.classList.remove('preview-open');
+      downloadButton.disabled = false;
+      downloadButton.textContent = 'Download letter (.docx)';
+      downloadButton.removeEventListener('click', download);
+      document.getElementById('preview-edit').removeEventListener('click', cancel);
+      document.getElementById('preview-close').removeEventListener('click', cancel);
+      overlay.removeEventListener('click', outsideClick);
+      document.removeEventListener('keydown', escapeKey);
+      resolve(shouldDownload);
+    };
+    const download = () => finish(true);
+    const cancel = () => finish(false);
+    const outsideClick = (event) => { if (event.target === overlay) cancel(); };
+    const escapeKey = (event) => { if (event.key === 'Escape') cancel(); };
+
+    document.getElementById('preview-download').addEventListener('click', download);
+    document.getElementById('preview-edit').addEventListener('click', cancel);
+    document.getElementById('preview-close').addEventListener('click', cancel);
+    overlay.addEventListener('click', outsideClick);
+    document.addEventListener('keydown', escapeKey);
+    document.getElementById('preview-download').focus();
+  });
+}
+
+function downloadLetter(letter) {
+  saveAs(letter.blob, letter.filename);
 }
 
 /* ── NEW BG ── */
@@ -200,10 +289,10 @@ async function handleNew() {
   const purpose   = document.getElementById('n-purpose').value.trim();
   const items     = document.getElementById('n-items').value.trim();
 
-  if (!date || !refno || !company || !cusdec) {
-    alert('Please fill in Date, Reference number, Company name, and CUSDEC number.');
-    return;
-  }
+  if (!validateRequiredFields(
+    ['n-date', 'n-refno', 'n-company', 'n-cusdec'],
+    'Complete Date, Reference number, Company name, and CUSDEC number to continue.'
+  )) return;
 
   // Data for the Word template placeholders
   const templateData = {
@@ -240,14 +329,19 @@ async function handleNew() {
     ''                                          // BG Releasing Date — blank for now
   ];
 
-  await fillAndDownload(
+  const letter = await prepareLetter(
     'templates/bg_new_template.docx',
     templateData,
     `BG_New_${company.replace(/\s+/g,'_')}_${fmtDate(date).replace(/\//g,'-')}.docx`
   );
+  if (!await showLetterPreview(letter)) return;
+  downloadLetter(letter);
 
-  await logToSheet(CONFIG.TABS.new, sheetRow);
-  showToast('Letter generated & logged to BG Register ✓');
+  const logged = await logToSheet(CONFIG.TABS.new, sheetRow);
+  showToast(
+    logged ? 'Letter downloaded and logged to BG Register.' : 'Letter downloaded, but it could not be logged to the BG Register.',
+    logged ? 'success' : 'warning'
+  );
   resetForm();
 }
 
@@ -258,10 +352,10 @@ async function handleExtension() {
   const company   = document.getElementById('e-company').value.trim();
   const extperiod = document.getElementById('e-extperiod').value.trim();
 
-  if (!date || !refno || !company || !extperiod) {
-    alert('Please fill in Date, Reference number, Company name, and BG Extension Period.');
-    return;
-  }
+  if (!validateRequiredFields(
+    ['e-date', 'e-refno', 'e-company', 'e-extperiod'],
+    'Complete Date, Reference number, Company name, and BG Extension Period to continue.'
+  )) return;
 
   // Collect CUSDEC rows
   const rows = [];
@@ -279,7 +373,10 @@ async function handleExtension() {
     });
   }
 
-  if (rows.length === 0) { alert('Add at least one CUSDEC row.'); return; }
+  if (rows.length === 0) {
+    showToast('Add at least one CUSDEC row before continuing.', 'error');
+    return;
+  }
 
   const templateData = {
     date:           fmtDate(date),
@@ -289,13 +386,16 @@ async function handleExtension() {
     rows:           rows
   };
 
-  await fillAndDownload(
+  const letter = await prepareLetter(
     'templates/bg_extension_template.docx',
     templateData,
     `BG_Extension_${company.replace(/\s+/g,'_')}_${fmtDate(date).replace(/\//g,'-')}.docx`
   );
+  if (!await showLetterPreview(letter)) return;
+  downloadLetter(letter);
 
   // Log each CUSDEC as a separate row in Google Sheets
+  let allRowsLogged = true;
   for (const row of rows) {
     const sheetRow = [
       '',           // No.
@@ -307,10 +407,15 @@ async function handleExtension() {
       row.bg_no,
       row.amount
     ];
-    await logToSheet(CONFIG.TABS.extension, sheetRow);
+    if (!await logToSheet(CONFIG.TABS.extension, sheetRow)) allRowsLogged = false;
   }
 
-  showToast(`Letter generated & ${rows.length} row(s) logged to BG Extensions Register ✓`);
+  showToast(
+    allRowsLogged
+      ? `Letter downloaded and ${rows.length} row(s) logged to BG Extensions Register.`
+      : 'Letter downloaded, but one or more rows could not be logged to BG Extensions Register.',
+    allRowsLogged ? 'success' : 'warning'
+  );
   resetForm();
 }
 
@@ -323,10 +428,10 @@ async function handleReleasing() {
   const bgref   = document.getElementById('r-bgref').value.trim();
   const material = document.getElementById('r-material').value.trim();
 
-  if (!date || !refno || !company || !reason) {
-    alert('Please fill in Date, Reference number, Company name, and Release reason.');
-    return;
-  }
+  if (!validateRequiredFields(
+    ['r-date', 'r-refno', 'r-company', 'r-reason'],
+    'Complete Date, Reference number, Company name, and Release reason to continue.'
+  )) return;
 
   const rows = [];
   const tbody = document.querySelector('#rel-rows tbody');
@@ -343,7 +448,10 @@ async function handleReleasing() {
     });
   }
 
-  if (rows.length === 0) { alert('Add at least one CUSDEC row.'); return; }
+  if (rows.length === 0) {
+    showToast('Add at least one CUSDEC row before continuing.', 'error');
+    return;
+  }
 
   const templateData = {
     date:           fmtDate(date),
@@ -355,15 +463,18 @@ async function handleReleasing() {
     rows:           rows
   };
 
-  await fillAndDownload(
+  const letter = await prepareLetter(
     'templates/bg_releasing_template.docx',
     templateData,
     `BG_Releasing_${company.replace(/\s+/g,'_')}_${fmtDate(date).replace(/\//g,'-')}.docx`
   );
+  if (!await showLetterPreview(letter)) return;
+  downloadLetter(letter);
 
   // BG Releasing Register columns in the actual sheet:
   // No. | Company Name | Date | Ref No. | CUSDEC No. |
   // Bank Guarantee Amount (Rs.) & Validity Date | Amount (Rs.)
+  let allRowsLogged = true;
   for (const row of rows) {
     const sheetRow = [
       '',           // No.
@@ -374,16 +485,21 @@ async function handleReleasing() {
       row.bg_validity,
       row.amount
     ];
-    await logToSheet(CONFIG.TABS.releasing, sheetRow);
+    if (!await logToSheet(CONFIG.TABS.releasing, sheetRow)) allRowsLogged = false;
   }
 
-  showToast(`Letter generated & ${rows.length} row(s) logged to BG Releasing Register ✓`);
+  showToast(
+    allRowsLogged
+      ? `Letter downloaded and ${rows.length} row(s) logged to BG Releasing Register.`
+      : 'Letter downloaded, but one or more rows could not be logged to BG Releasing Register.',
+    allRowsLogged ? 'success' : 'warning'
+  );
   resetForm();
 }
 
 /*FILL WORD TEMPLATE & DOWNLOAD */
 
-async function fillAndDownload(templatePath, data, filename) {
+async function prepareLetter(templatePath, data, filename) {
   const resp = await fetch(templatePath);
   if (!resp.ok) throw new Error(`Template not found: ${templatePath}`);
 
@@ -398,12 +514,12 @@ async function fillAndDownload(templatePath, data, filename) {
   doc.setData(data);
   doc.render();
 
-  const out = doc.getZip().generate({
+  const blob = doc.getZip().generate({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
 
-  saveAs(out, filename);
+  return { blob, filename };
 }
 
 /* LOG ROW TO GOOGLE SHEETS */
@@ -413,8 +529,7 @@ async function logToSheet(tabName, rowData) {
 
   if (!url || url.includes('YOUR_SCRIPT_ID') || url.includes('PASTE_YOUR_SCRIPT_ID')) {
     console.warn('Apps Script URL not configured.');
-    alert('Letter generated, but Google Sheet logging is disabled because the Apps Script URL is not configured yet. Update it in config.js with your published Web App URL.');
-    return;
+    return false;
   }
 
 
@@ -446,22 +561,29 @@ async function logToSheet(tabName, rowData) {
 
     if (result && result.error) {
       console.error('Sheet error:', result.error);
-      alert('Letter generated but sheet logging failed: ' + result.error);
+      return false;
     } else {
       console.log('Row logged successfully to:', tabName);
+      return true;
     }
 
   } catch(err) {
     console.error('Failed to log to sheet:', err);
-    alert('Letter generated but could not reach Google Sheet. Check your Apps Script URL and make sure the Web App is published with “Anyone” access.');
+    return false;
   }
 }
 
 /*TOAST*/
 
-function showToast(msg) {
+function showToast(msg, type = 'success') {
   const t = document.getElementById('toast');
+  if (!t) return;
+  window.clearTimeout(toastTimer);
   t.textContent = msg;
+  t.classList.remove('toast-error', 'toast-warning', 'toast-info');
+  if (type !== 'success') t.classList.add(`toast-${type}`);
+  t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  t.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
   t.classList.remove('hidden');
-  setTimeout(() => t.classList.add('hidden'), 4000);
+  toastTimer = window.setTimeout(() => t.classList.add('hidden'), type === 'error' ? 6500 : 4500);
 }
