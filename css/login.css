@@ -68,7 +68,7 @@ button, input { font: inherit; }
 .welcome-footer strong { font-size: 11px; font-weight: 600; }
 .welcome-footer span { color: rgba(236,243,255,.59); font-size: 10px; }
 
-.form-panel { display: grid; place-items: center; padding: 58px 52px 32px; }
+.form-panel { display: grid; place-items: center; padding: 32px 52px; }
 .form-wrap { width: min(100%, 380px); }
 .mobile-brand { display: none; }
 .form-heading { margin-bottom: 32px; }
@@ -104,7 +104,7 @@ button, input { font: inherit; }
   body { padding: 18px; }
   .login-shell { grid-template-columns: minmax(280px, .85fr) minmax(390px, 1.15fr); min-height: calc(100vh - 36px); }
   .welcome-panel { padding: 32px 30px 27px; }
-  .form-panel { padding: 44px 34px 28px; }
+  .form-panel { padding: 28px 34px; }
 }
 @media (max-width: 650px) {
   body { display: block; padding: 0; background: #fff; }
