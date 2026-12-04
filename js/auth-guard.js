@@ -144,7 +144,7 @@ function setupPasswordChange(user) {
       submitButton.textContent = 'Changed';
       setTimeout(async () => {
         await signOut(auth);
-        window.location.replace('login.html');
+        window.location.replace('index.html');
       }, 1000);
     } catch (error) {
       const messages = {
@@ -164,14 +164,16 @@ function setupPasswordChange(user) {
 }
 
 if (!firebaseConfigured) {
-  window.location.replace('login.html');
+  window.location.replace('index.html');
 } else {
   onAuthStateChanged(auth, (user) => {
     if (!user) {
       const page = `${window.location.pathname.split('/').pop()}${window.location.search}`;
-      window.location.replace(`login.html?next=${encodeURIComponent(page)}`);
+      window.location.replace(`index.html?next=${encodeURIComponent(page)}`);
       return;
     }
+
+    document.documentElement.style.visibility = 'visible';
 
     if (!authUiInitialized) {
       authUiInitialized = true;
@@ -181,7 +183,7 @@ if (!firebaseConfigured) {
           button.disabled = true;
           try {
             await signOut(auth);
-            window.location.replace('login.html');
+            window.location.replace('index.html');
           } catch (error) {
             console.error('Unable to sign out:', error);
             button.disabled = false;

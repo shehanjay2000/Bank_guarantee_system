@@ -9,15 +9,19 @@ const passwordInput = document.getElementById('password');
 const passwordToggle = document.getElementById('password-toggle');
 const formMessage = document.getElementById('form-message');
 const submitButton = loginForm.querySelector('[type="submit"]');
-const requestedPage = new URLSearchParams(window.location.search).get('next');
-const destination = ['index.html', 'report.html'].includes(requestedPage) ? requestedPage : 'index.html';
+const requestedPage = new URLSearchParams(window.location.search).get('next') || '';
+const destination = /^(app|report)\.html(\?.*)?$/.test(requestedPage) ? requestedPage : 'app.html';
+
+const showPage = () => { document.documentElement.style.visibility = 'visible'; };
 
 if (firebaseConfigured) {
   onAuthStateChanged(auth, (user) => {
     if (user) window.location.replace(destination);
+    else showPage();
   });
 } else {
   formMessage.textContent = 'Firebase is not configured yet. Add your Firebase project settings in js/firebase.js.';
+  showPage();
 }
 
 passwordToggle.addEventListener('click', () => {
@@ -30,7 +34,6 @@ passwordToggle.addEventListener('click', () => {
 
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-
   if (!firebaseConfigured) return;
 
   const email = document.getElementById('email').value.trim();
