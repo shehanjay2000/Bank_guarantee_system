@@ -1,16 +1,24 @@
 let currentType = null;
 let toastTimer = null;
+let bgCompanySuggestionsPromise = null;
 
-document.addEventListener('DOMContentLoaded', loadBGCompanySuggestions);
+document.addEventListener('DOMContentLoaded', () => {
+  loadBGCompanySuggestions();
+  document.getElementById('n-company')?.addEventListener('focus', loadBGCompanySuggestions);
+});
 
-async function loadBGCompanySuggestions() {
+function loadBGCompanySuggestions() {
   const input = document.getElementById('n-company');
   const list = document.getElementById('bg-company-suggestions');
+  const status = document.getElementById('bg-company-suggestion-status');
   if (!input || !list || !CONFIG.APPS_SCRIPT_URL) return;
+  if (list.options.length) return Promise.resolve();
+  if (bgCompanySuggestionsPromise) return bgCompanySuggestionsPromise;
 
-  try {
-    const result = await fetchSheetData(CONFIG.TABS.new);
-    if (!Array.isArray(result?.data)) return;
+  if (status) status.textContent = 'Company suggestions are loading…';
+  bgCompanySuggestionsPromise = fetchSheetData(CONFIG.TABS.new).then(result => {
+    if (result?.error) throw new Error(result.error);
+    if (!Array.isArray(result?.data)) throw new Error('The BG Register did not return data.');
 
     const names = new Map();
     result.data.slice(1).forEach(row => {
@@ -25,9 +33,18 @@ async function loadBGCompanySuggestions() {
       option.value = name;
       return option;
     }));
-  } catch (error) {
+    if (status) {
+      status.textContent = names.size
+        ? `${names.size} company name${names.size === 1 ? '' : 's'} available; type to see matches.`
+        : 'No company names found in the BG Register.';
+    }
+  }).catch(error => {
     console.warn('Could not load BG company suggestions:', error);
-  }
+    if (status) status.textContent = 'Could not load suggestions. Check your connection or Apps Script access, then focus here to retry.';
+    bgCompanySuggestionsPromise = null;
+  });
+
+  return bgCompanySuggestionsPromise;
 }
 
 function fetchSheetData(tabName) {
@@ -395,9 +412,14 @@ async function handleNew() {
   downloadLetter(letter);
 
   const logged = await logToSheet(CONFIG.TABS.new, sheetRow, 'updateCompany');
+  const toastMessage = logged === 'legacy'
+    ? 'The Apps Script still uses its old version. This submission may already have been appended; do not submit it again. Deploy the updated doPost first.'
+    : logged
+      ? 'Letter downloaded and BG Register updated for this company.'
+      : 'Letter downloaded, but the BG Register could not be updated. Check access and Apps Script deployment.';
   showToast(
-    logged ? 'Letter downloaded and BG Register updated for this company.' : 'Letter downloaded, but the BG Register could not be updated.',
-    logged ? 'success' : 'warning'
+    toastMessage,
+    logged === true ? 'success' : 'warning'
   );
   resetForm();
 }
@@ -625,7 +647,7 @@ async function logToSheet(tabName, rowData, action = '') {
     } else {
       if (action && !['updated', 'appended'].includes(result?.action)) {
         console.error('Apps Script deployment does not support company-row updates yet.');
-        return false;
+        return result?.success === true ? 'legacy' : false;
       }
       console.log('Row logged successfully to:', tabName);
       return true;
