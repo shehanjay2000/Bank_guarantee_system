@@ -1,6 +1,63 @@
 let currentType = null;
 let toastTimer = null;
 
+document.addEventListener('DOMContentLoaded', loadBGCompanySuggestions);
+
+async function loadBGCompanySuggestions() {
+  const input = document.getElementById('n-company');
+  const list = document.getElementById('bg-company-suggestions');
+  if (!input || !list || !CONFIG.APPS_SCRIPT_URL) return;
+
+  try {
+    const result = await fetchSheetData(CONFIG.TABS.new);
+    if (!Array.isArray(result?.data)) return;
+
+    const names = new Map();
+    result.data.slice(1).forEach(row => {
+      const name = String(row?.[1] ?? '').trim();
+      if (name && !names.has(name.toLocaleLowerCase())) {
+        names.set(name.toLocaleLowerCase(), name);
+      }
+    });
+
+    list.replaceChildren(...Array.from(names.values()).map(name => {
+      const option = document.createElement('option');
+      option.value = name;
+      return option;
+    }));
+  } catch (error) {
+    console.warn('Could not load BG company suggestions:', error);
+  }
+}
+
+function fetchSheetData(tabName) {
+  return new Promise((resolve, reject) => {
+    const callbackName = `bgCompanies_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const script = document.createElement('script');
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out loading ${tabName}`));
+    }, 20000);
+
+    function cleanup() {
+      window.clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = result => {
+      cleanup();
+      resolve(result);
+    };
+    script.onerror = () => {
+      cleanup();
+      reject(new Error(`Failed to load ${tabName}`));
+    };
+    script.src = `${CONFIG.APPS_SCRIPT_URL}?tab=${encodeURIComponent(tabName)}&callback=${callbackName}`;
+    document.head.appendChild(script);
+  });
+}
+
 /* STEP 1 — Select letter type */
 function selectType(type) {
   currentType = type;
@@ -337,9 +394,9 @@ async function handleNew() {
   if (!await showLetterPreview(letter)) return;
   downloadLetter(letter);
 
-  const logged = await logToSheet(CONFIG.TABS.new, sheetRow);
+  const logged = await logToSheet(CONFIG.TABS.new, sheetRow, 'updateCompany');
   showToast(
-    logged ? 'Letter downloaded and logged to BG Register.' : 'Letter downloaded, but it could not be logged to the BG Register.',
+    logged ? 'Letter downloaded and BG Register updated for this company.' : 'Letter downloaded, but the BG Register could not be updated.',
     logged ? 'success' : 'warning'
   );
   resetForm();
@@ -524,7 +581,7 @@ async function prepareLetter(templatePath, data, filename) {
 
 /* LOG ROW TO GOOGLE SHEETS */
 
-async function logToSheet(tabName, rowData) {
+async function logToSheet(tabName, rowData, action = '') {
   const url = (CONFIG.APPS_SCRIPT_URL || '').trim();
 
   if (!url || url.includes('YOUR_SCRIPT_ID') || url.includes('PASTE_YOUR_SCRIPT_ID')) {
@@ -534,10 +591,13 @@ async function logToSheet(tabName, rowData) {
 
 
   try {
-    const payload = JSON.stringify({
+    const request = {
       tab: tabName,
       row: rowData
-    });
+    };
+    if (action) request.action = action;
+
+    const payload = JSON.stringify(request);
 
     const resp = await fetch(url, {
       method: 'POST',
@@ -559,10 +619,14 @@ async function logToSheet(tabName, rowData) {
       throw new Error(`HTTP ${resp.status}: ${result && result.error ? result.error : text || 'Unknown Apps Script error'}`);
     }
 
-    if (result && result.error) {
-      console.error('Sheet error:', result.error);
+    if (result && (result.error || result.success === false)) {
+      console.error('Sheet error:', result.error || result.message || 'The request was not successful.');
       return false;
     } else {
+      if (action && !['updated', 'appended'].includes(result?.action)) {
+        console.error('Apps Script deployment does not support company-row updates yet.');
+        return false;
+      }
       console.log('Row logged successfully to:', tabName);
       return true;
     }
