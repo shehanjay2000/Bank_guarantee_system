@@ -75,7 +75,7 @@ function fetchSheetData(tabName) {
   });
 }
 
-async function verifySheetWrite(tabName, rowData, action) {
+async function verifySheetWrite(tabName, rowData) {
   const retryDelays = [500, 1200, 2500];
   const normalize = value => {
     const text = String(value ?? '').trim();
@@ -94,21 +94,16 @@ async function verifySheetWrite(tabName, rowData, action) {
       if (!Array.isArray(result?.data)) continue;
 
       const rows = result.data.slice(1);
-      const matchesRowValues = row => rowData.slice(1).every((value, index) =>
-        normalize(row[index + 1]) === normalize(value)
+      // Sheet values may be returned as numbers or normalized dates, so use
+      // stable record identifiers rather than comparing every formatted cell.
+      const expectedRef = normalize(rowData[3]);
+      const expectedCusdec = normalize(rowData[4]);
+      const found = rows.some(row =>
+        normalize(row[1]).toLocaleLowerCase() === expectedCompany &&
+        normalize(row[3]) === expectedRef &&
+        normalize(row[4]) === expectedCusdec
       );
-
-      if (action === 'updateCompany') {
-        const companyRows = rows.filter(row =>
-          normalize(row[1]).toLocaleLowerCase() === expectedCompany
-        );
-        const updatedExistingRow = companyRows.some(row =>
-          rowData.slice(2).every((value, index) => normalize(row[index + 2]) === normalize(value))
-        );
-        if (updatedExistingRow || rows.some(matchesRowValues)) return true;
-      } else if (rows.some(matchesRowValues)) {
-        return true;
-      }
+      if (found) return true;
     } catch (error) {
       console.warn(`Could not verify the write to ${tabName}:`, error);
     }
@@ -684,7 +679,7 @@ async function logToSheet(tabName, rowData, action = '') {
     // An opaque response means the request was sent, but its result cannot be read.
     if (resp.type === 'opaque') {
       console.info('POST sent to Apps Script; checking the sheet through its JSONP read endpoint.');
-      return await verifySheetWrite(tabName, rowData, action) ? true : 'sent';
+      return await verifySheetWrite(tabName, rowData) ? true : 'sent';
     }
 
     let result = null;
