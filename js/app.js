@@ -671,6 +671,7 @@ async function logToSheet(tabName, rowData, action = '') {
     const resp = await fetch(url, {
       method: 'POST',
       mode: 'no-cors',
+      credentials: 'include',
       headers: { 'Content-Type': 'text/plain' },
       body: payload
     });
