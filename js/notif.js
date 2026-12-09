@@ -17,10 +17,8 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 /* MAIN CHECK FUNCTION */
 async function checkExpiringBGs() {
-  // Fetch BG Register tab
-  const url    = CONFIG.APPS_SCRIPT_URL + '?tab=' + encodeURIComponent(CONFIG.TABS.new);
-  const resp   = await fetch(url);
-  const result = await resp.json();
+  // Fetch BG Register tab using JSONP to avoid browser CORS restrictions.
+  const result = await fetchSheetJsonp(CONFIG.TABS.new);
 
   if (!result.data || result.data.length < 2) return;
 
@@ -72,31 +70,56 @@ async function checkExpiringBGs() {
   renderNotifications(expiring);
 }
 
+function fetchSheetJsonp(tabName) {
+  return new Promise((resolve, reject) => {
+    const callbackName = `expiryData_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const script = document.createElement('script');
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('Timed out loading expiry data from Google Sheets.'));
+    }, 30000);
+
+    function cleanup() {
+      clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = result => {
+      cleanup();
+      resolve(result);
+    };
+
+    script.onerror = () => {
+      cleanup();
+      reject(new Error('Could not load expiry data. Check the Apps Script deployment access and URL.'));
+    };
+
+    const separator = CONFIG.APPS_SCRIPT_URL.includes('?') ? '&' : '?';
+    script.src = `${CONFIG.APPS_SCRIPT_URL}${separator}tab=${encodeURIComponent(tabName)}&callback=${callbackName}`;
+    document.head.appendChild(script);
+  });
+}
+
 /* 
    PARSE EXPIRY DATE
-   Handles: "Rs.85,000.00 & 15/02/2027" → Date
-   Also handles plain "15/02/2027"
+   Handles: "Rs.85,000.00 & 15/02/2027" or plain "15/02/2027"
 */
-function parseExpiryDate(str) {
-  if (!str) return null;
+function parseExpiryDate(value) {
+  if (!value) return null;
 
-  // Extract date part after '&' if combined
-  let datePart = str;
-  if (str.includes('&')) {
-    datePart = str.split('&')[1].trim();
-  }
+  const datePart = String(value).includes('&')
+    ? String(value).split('&').pop().trim()
+    : String(value).trim();
+  const match = datePart.match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+  if (!match) return null;
 
-  // DD/MM/YYYY
-  const dmy = datePart.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-  if (dmy) {
-    const d = parseInt(dmy[1]);
-    const m = parseInt(dmy[2]) - 1; // JS months are 0-indexed
-    const y = parseInt(dmy[3]);
-    const date = new Date(y, m, d);
-    if (!isNaN(date.getTime())) return date;
-  }
-
-  return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const year = Number(match[3]);
+  const date = new Date(year, month, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null;
+  return date;
 }
 
 /*  FORMAT DATE → DD/MM/YYYY  */
