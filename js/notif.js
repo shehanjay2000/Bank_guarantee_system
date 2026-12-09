@@ -18,9 +18,9 @@ window.addEventListener('DOMContentLoaded', async () => {
 /* MAIN CHECK FUNCTION */
 async function checkExpiringBGs() {
   // Fetch BG Register tab using JSONP to avoid browser CORS restrictions.
-  const result = await fetchSheetJsonp(CONFIG.TABS.new);
-
-  if (!result.data || result.data.length < 2) return;
+  const result = await sheetsGet(CONFIG.TABS.new);
+ 
+  if (result.error) throw new Error(result.error);
 
   const rows = result.data.slice(1).filter(row =>
     row.some(cell => String(cell ?? '').trim() !== '')
@@ -70,36 +70,6 @@ async function checkExpiringBGs() {
   renderNotifications(expiring);
 }
 
-function fetchSheetJsonp(tabName) {
-  return new Promise((resolve, reject) => {
-    const callbackName = `expiryData_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const script = document.createElement('script');
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error('Timed out loading expiry data from Google Sheets.'));
-    }, 30000);
-
-    function cleanup() {
-      clearTimeout(timeout);
-      delete window[callbackName];
-      script.remove();
-    }
-
-    window[callbackName] = result => {
-      cleanup();
-      resolve(result);
-    };
-
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('Could not load expiry data. Check the Apps Script deployment access and URL.'));
-    };
-
-    const separator = CONFIG.APPS_SCRIPT_URL.includes('?') ? '&' : '?';
-    script.src = `${CONFIG.APPS_SCRIPT_URL}${separator}tab=${encodeURIComponent(tabName)}&callback=${callbackName}`;
-    document.head.appendChild(script);
-  });
-}
 
 /* 
    PARSE EXPIRY DATE

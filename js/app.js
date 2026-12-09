@@ -650,64 +650,12 @@ async function prepareLetter(templatePath, data, filename) {
 
 /* LOG ROW TO GOOGLE SHEETS */
 
-async function logToSheet(tabName, rowData, action = '') {
-  const url = (CONFIG.APPS_SCRIPT_URL || '').trim();
-
-  if (!url || url.includes('YOUR_SCRIPT_ID') || url.includes('PASTE_YOUR_SCRIPT_ID')) {
-    console.warn('Apps Script URL not configured.');
-    return false;
-  }
-
-
+async function logToSheet(tabName, rowData) {
   try {
-    const request = {
-      tab: tabName,
-      row: rowData
-    };
-    if (action) request.action = action;
-
-    const payload = JSON.stringify(request);
-
-    const resp = await fetch(url, {
-      method: 'POST',
-      mode: 'no-cors',
-      credentials: 'include',
-      headers: { 'Content-Type': 'text/plain' },
-      body: payload
-    });
-
-    // Apps Script responses are commonly blocked by browser CORS after the POST.
-    // An opaque response means the request was sent, but its result cannot be read.
-    if (resp.type === 'opaque') {
-      console.info('POST sent to Apps Script; checking the sheet through its JSONP read endpoint.');
-      return await verifySheetWrite(tabName, rowData) ? true : 'sent';
-    }
-
-    let result = null;
-    const text = await resp.text();
-    if (text) {
-      try {
-        result = JSON.parse(text);
-      } catch {
-        result = { raw: text };
-      }
-    }
-
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}: ${result && result.error ? result.error : text || 'Unknown Apps Script error'}`);
-    }
-
-    if (result && (result.error || result.success === false)) {
-      console.error('Sheet error:', result.error || result.message || 'The request was not successful.');
-      return false;
-    } else {
-      console.log('Row logged successfully to:', tabName);
-      return true;
-    }
-
-  } catch(err) {
+    await sheetsAppend(tabName, rowData);
+  } catch (err) {
     console.error('Failed to log to sheet:', err);
-    return false;
+    alert('Letter generated but the sheet was not updated: ' + err.message);
   }
 }
 

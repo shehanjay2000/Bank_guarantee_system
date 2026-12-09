@@ -58,42 +58,7 @@ async function fetchAllSheetData() {
 }
 
 function fetchSheetData(tabName) {
-  const maxAttempts = 3;
-
-  function load(attempt) {
-    return new Promise((resolve, reject) => {
-      const callbackName = `sheetData_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-      const script = document.createElement('script');
-      const timeout = setTimeout(() => {
-        cleanup();
-        reject(new Error(`Timed out loading ${tabName}`));
-      }, 30000);
-
-      function cleanup() {
-        clearTimeout(timeout);
-        delete window[callbackName];
-        script.remove();
-      }
-
-      window[callbackName] = result => {
-        cleanup();
-        resolve(result);
-      };
-
-      script.onerror = () => {
-        cleanup();
-        reject(new Error(`Failed to load ${tabName}`));
-      };
-
-      script.src = `${CONFIG.APPS_SCRIPT_URL}?tab=${encodeURIComponent(tabName)}&callback=${callbackName}&attempt=${attempt}`;
-      document.head.appendChild(script);
-    }).catch(error => {
-      if (attempt < maxAttempts) return load(attempt + 1);
-      throw error;
-    });
-  }
-
-  return load(1);
+  return sheetsGet(tabName);
 }
 
 // Extract the number from a string
