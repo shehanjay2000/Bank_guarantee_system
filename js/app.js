@@ -412,11 +412,11 @@ async function handleNew() {
   downloadLetter(letter);
 
   const logged = await logToSheet(CONFIG.TABS.new, sheetRow, 'updateCompany');
-  const toastMessage = logged === 'legacy'
-    ? 'The Apps Script still uses its old version. This submission may already have been appended; do not submit it again. Deploy the updated doPost first.'
+  const toastMessage = logged === 'sent'
+    ? 'The request was sent to Google Sheets, but the browser cannot verify the result because of Apps Script CORS. Check the BG Register before trying again.'
     : logged
       ? 'Letter downloaded and BG Register updated for this company.'
-      : 'Letter downloaded, but the BG Register could not be updated. Check access and Apps Script deployment.';
+      : 'Letter downloaded, but the request could not be sent. Check the Apps Script deployment and access settings.';
   showToast(
     toastMessage,
     logged === true ? 'success' : 'warning'
@@ -475,6 +475,7 @@ async function handleExtension() {
 
   // Log each CUSDEC as a separate row in Google Sheets
   let allRowsLogged = true;
+  let hasUnverifiedRows = false;
   for (const row of rows) {
     const sheetRow = [
       '',           // No.
@@ -486,13 +487,17 @@ async function handleExtension() {
       row.bg_no,
       row.amount
     ];
-    if (!await logToSheet(CONFIG.TABS.extension, sheetRow)) allRowsLogged = false;
+    const result = await logToSheet(CONFIG.TABS.extension, sheetRow);
+    if (result !== true) allRowsLogged = false;
+    if (result === 'sent') hasUnverifiedRows = true;
   }
 
   showToast(
     allRowsLogged
       ? `Letter downloaded and ${rows.length} row(s) logged to BG Extensions Register.`
-      : 'Letter downloaded, but one or more rows could not be logged to BG Extensions Register.',
+      : hasUnverifiedRows
+        ? 'The request(s) were sent, but the browser cannot verify them because of Apps Script CORS. Check the register before trying again.'
+        : 'Letter downloaded, but one or more rows could not be sent to BG Extensions Register.',
     allRowsLogged ? 'success' : 'warning'
   );
   resetForm();
@@ -554,6 +559,7 @@ async function handleReleasing() {
   // No. | Company Name | Date | Ref No. | CUSDEC No. |
   // Bank Guarantee Amount (Rs.) & Validity Date | Amount (Rs.)
   let allRowsLogged = true;
+  let hasUnverifiedRows = false;
   for (const row of rows) {
     const sheetRow = [
       '',           // No.
@@ -564,13 +570,17 @@ async function handleReleasing() {
       row.bg_validity,
       row.amount
     ];
-    if (!await logToSheet(CONFIG.TABS.releasing, sheetRow)) allRowsLogged = false;
+    const result = await logToSheet(CONFIG.TABS.releasing, sheetRow);
+    if (result !== true) allRowsLogged = false;
+    if (result === 'sent') hasUnverifiedRows = true;
   }
 
   showToast(
     allRowsLogged
       ? `Letter downloaded and ${rows.length} row(s) logged to BG Releasing Register.`
-      : 'Letter downloaded, but one or more rows could not be logged to BG Releasing Register.',
+      : hasUnverifiedRows
+        ? 'The request(s) were sent, but the browser cannot verify them because of Apps Script CORS. Check the register before trying again.'
+        : 'Letter downloaded, but one or more rows could not be sent to BG Releasing Register.',
     allRowsLogged ? 'success' : 'warning'
   );
   resetForm();
@@ -623,9 +633,17 @@ async function logToSheet(tabName, rowData, action = '') {
 
     const resp = await fetch(url, {
       method: 'POST',
+      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain' },
       body: payload
     });
+
+    // Apps Script responses are commonly blocked by browser CORS after the POST.
+    // An opaque response means the request was sent, but its result cannot be read.
+    if (resp.type === 'opaque') {
+      console.info('POST sent to Apps Script; its response is hidden by browser CORS.');
+      return 'sent';
+    }
 
     let result = null;
     const text = await resp.text();
@@ -645,10 +663,6 @@ async function logToSheet(tabName, rowData, action = '') {
       console.error('Sheet error:', result.error || result.message || 'The request was not successful.');
       return false;
     } else {
-      if (action && !['updated', 'appended'].includes(result?.action)) {
-        console.error('Apps Script deployment does not support company-row updates yet.');
-        return result?.success === true ? 'legacy' : false;
-      }
       console.log('Row logged successfully to:', tabName);
       return true;
     }
