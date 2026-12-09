@@ -75,6 +75,48 @@ function fetchSheetData(tabName) {
   });
 }
 
+async function verifySheetWrite(tabName, rowData, action) {
+  const retryDelays = [500, 1200, 2500];
+  const normalize = value => {
+    const text = String(value ?? '').trim();
+    const dmy = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    const isoDate = text.match(/^(\d{4}-\d{2}-\d{2})(?:T.*)?$/);
+    return isoDate ? isoDate[1] : text;
+  };
+  const expectedCompany = normalize(rowData[1]).toLocaleLowerCase();
+
+  for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+    await new Promise(resolve => window.setTimeout(resolve, retryDelays[attempt]));
+
+    try {
+      const result = await fetchSheetData(tabName);
+      if (!Array.isArray(result?.data)) continue;
+
+      const rows = result.data.slice(1);
+      const matchesRowValues = row => rowData.slice(1).every((value, index) =>
+        normalize(row[index + 1]) === normalize(value)
+      );
+
+      if (action === 'updateCompany') {
+        const companyRows = rows.filter(row =>
+          normalize(row[1]).toLocaleLowerCase() === expectedCompany
+        );
+        const updatedExistingRow = companyRows.some(row =>
+          rowData.slice(2).every((value, index) => normalize(row[index + 2]) === normalize(value))
+        );
+        if (updatedExistingRow || rows.some(matchesRowValues)) return true;
+      } else if (rows.some(matchesRowValues)) {
+        return true;
+      }
+    } catch (error) {
+      console.warn(`Could not verify the write to ${tabName}:`, error);
+    }
+  }
+
+  return false;
+}
+
 /* STEP 1 — Select letter type */
 function selectType(type) {
   currentType = type;
@@ -413,7 +455,7 @@ async function handleNew() {
 
   const logged = await logToSheet(CONFIG.TABS.new, sheetRow, 'updateCompany');
   const toastMessage = logged === 'sent'
-    ? 'The request was sent to Google Sheets, but the browser cannot verify the result because of Apps Script CORS. Check the BG Register before trying again.'
+    ? 'The request was sent, but its result could not be verified yet. Check the BG Register before trying again.'
     : logged
       ? 'Letter downloaded and BG Register updated for this company.'
       : 'Letter downloaded, but the request could not be sent. Check the Apps Script deployment and access settings.';
@@ -496,7 +538,7 @@ async function handleExtension() {
     allRowsLogged
       ? `Letter downloaded and ${rows.length} row(s) logged to BG Extensions Register.`
       : hasUnverifiedRows
-        ? 'The request(s) were sent, but the browser cannot verify them because of Apps Script CORS. Check the register before trying again.'
+        ? 'The request(s) were sent, but their results could not be verified yet. Check the register before trying again.'
         : 'Letter downloaded, but one or more rows could not be sent to BG Extensions Register.',
     allRowsLogged ? 'success' : 'warning'
   );
@@ -641,8 +683,8 @@ async function logToSheet(tabName, rowData, action = '') {
     // Apps Script responses are commonly blocked by browser CORS after the POST.
     // An opaque response means the request was sent, but its result cannot be read.
     if (resp.type === 'opaque') {
-      console.info('POST sent to Apps Script; its response is hidden by browser CORS.');
-      return 'sent';
+      console.info('POST sent to Apps Script; checking the sheet through its JSONP read endpoint.');
+      return await verifySheetWrite(tabName, rowData, action) ? true : 'sent';
     }
 
     let result = null;
