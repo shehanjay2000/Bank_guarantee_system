@@ -143,6 +143,7 @@ function setupPasswordChange(user) {
 
       submitButton.textContent = 'Changed';
       setTimeout(async () => {
+        sessionStorage.removeItem('bg_token');
         await signOut(auth);
         window.location.replace('index.html');
       }, 1000);
@@ -167,12 +168,31 @@ if (!firebaseConfigured) {
   window.location.replace('index.html');
 } else {
   onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      const page = `${window.location.pathname.split('/').pop()}${window.location.search}`;
-      window.location.replace(`index.html?next=${encodeURIComponent(page)}`);
-      return;
+    let token = null;
+
+    try {
+      token = JSON.parse(
+        sessionStorage.getItem('bg_token') || 'null'
+      );
+    } catch (error) {
+      sessionStorage.removeItem('bg_token');
     }
 
+    const validToken =
+      token?.value && token.expires > Date.now();
+
+    if (!user || !validToken) {
+      sessionStorage.removeItem('bg_token');
+
+      const page =
+        `${window.location.pathname.split('/').pop()}${window.location.search}`;
+
+      window.location.replace(
+        `index.html?next=${encodeURIComponent(page)}`
+      );
+
+      return;
+    }
     document.documentElement.style.visibility = 'visible';
 
     if (!authUiInitialized) {
@@ -182,6 +202,7 @@ if (!firebaseConfigured) {
         button.addEventListener('click', async () => {
           button.disabled = true;
           try {
+            sessionStorage.removeItem('bg_token');
             await signOut(auth);
             window.location.replace('index.html');
           } catch (error) {

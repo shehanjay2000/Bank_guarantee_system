@@ -26,18 +26,16 @@ const hasSheetsToken = () => {
 
 if (firebaseConfigured) {
   onAuthStateChanged(auth, (user) => {
-    if (user && hasSheetsToken()) window.location.replace(destination);
-    else showPage();
-  });
-}
-
-if (firebaseConfigured) {
-  onAuthStateChanged(auth, (user) => {
-    if (user) window.location.replace(destination);
-    else showPage();
+    if (user && hasSheetsToken()) {
+      window.location.replace(destination);
+    } else {
+      showPage();
+    }
   });
 } else {
-  formMessage.textContent = 'Firebase is not configured yet. Add your Firebase project settings in js/firebase.js.';
+  formMessage.textContent =
+    'Firebase is not configured yet. Add your Firebase project settings in js/firebase.js.';
+
   showPage();
 }
 
@@ -61,7 +59,13 @@ loginForm.addEventListener('submit', async (event) => {
 
   try {
     await signInWithEmailAndPassword(auth, email, password);
-    window.location.replace(destination);
+
+    if (hasSheetsToken()) {
+      window.location.replace(destination);
+    } else {
+      formMessage.textContent =
+        'Please sign in with Google to authorize Google Sheets access.';
+    }
   } catch (error) {
     const messages = {
       'auth/invalid-credential': 'Email or password is incorrect.',
@@ -89,6 +93,11 @@ document.getElementById('google-signin').addEventListener('click', async () => {
     provider.setCustomParameters({ hd: 'boi.lk' });
     const result = await signInWithPopup(auth, provider);
     const cred = GoogleAuthProvider.credentialFromResult(result);
+
+    if (!cred?.accessToken) {
+      throw new Error('Google Sheets access token was not received.');
+    }
+
     sessionStorage.setItem(TOKEN_KEY, JSON.stringify({
       value: cred.accessToken,
       expires: Date.now() + 55 * 60 * 1000

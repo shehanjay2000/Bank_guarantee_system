@@ -11,7 +11,7 @@ function loadBGCompanySuggestions() {
   const input = document.getElementById('n-company');
   const list = document.getElementById('bg-company-suggestions');
   const status = document.getElementById('bg-company-suggestion-status');
-  if (!input || !list || !CONFIG.APPS_SCRIPT_URL) return;
+  if (!input || !list) return;
   if (list.options.length) return Promise.resolve();
   if (bgCompanySuggestionsPromise) return bgCompanySuggestionsPromise;
 
@@ -40,39 +40,16 @@ function loadBGCompanySuggestions() {
     }
   }).catch(error => {
     console.warn('Could not load BG company suggestions:', error);
-    if (status) status.textContent = 'Could not load suggestions. Check your connection or Apps Script access, then focus here to retry.';
+    if (status) status.textContent =
+      'Could not load company suggestions. Check your Google sign-in and spreadsheet permissions, then focus here to retry.';
     bgCompanySuggestionsPromise = null;
   });
 
   return bgCompanySuggestionsPromise;
 }
 
-function fetchSheetData(tabName) {
-  return new Promise((resolve, reject) => {
-    const callbackName = `bgCompanies_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const script = document.createElement('script');
-    const timeout = window.setTimeout(() => {
-      cleanup();
-      reject(new Error(`Timed out loading ${tabName}`));
-    }, 20000);
-
-    function cleanup() {
-      window.clearTimeout(timeout);
-      delete window[callbackName];
-      script.remove();
-    }
-
-    window[callbackName] = result => {
-      cleanup();
-      resolve(result);
-    };
-    script.onerror = () => {
-      cleanup();
-      reject(new Error(`Failed to load ${tabName}`));
-    };
-    script.src = `${CONFIG.APPS_SCRIPT_URL}?tab=${encodeURIComponent(tabName)}&callback=${callbackName}`;
-    document.head.appendChild(script);
-  });
+async function fetchSheetData(tabName) {
+  return await sheetsGet(tabName);
 }
 
 async function verifySheetWrite(tabName, rowData) {
@@ -448,19 +425,27 @@ async function handleNew() {
   if (!await showLetterPreview(letter)) return;
   downloadLetter(letter);
 
-  const logged = await logToSheet(CONFIG.TABS.new, sheetRow, 'updateCompany');
-  const toastMessage = logged === 'sent'
-    ? 'The request was sent, but its result could not be verified yet. Check the BG Register before trying again.'
-    : logged
-      ? 'Letter downloaded and BG Register updated for this company.'
-      : 'Letter downloaded, but the request could not be sent. Check the Apps Script deployment and access settings.';
-  showToast(
-    toastMessage,
-    logged === true ? 'success' : 'warning'
+  const logged = await logToSheet(
+    CONFIG.TABS.new,
+    sheetRow,
+    'updateCompany'
   );
-  resetForm();
-}
 
+  if (logged === true) {
+    showToast(
+      'Letter downloaded and BG Register updated for this company.',
+      'success'
+    );
+
+    resetForm();
+
+  } else {
+    showToast(
+      'Letter downloaded, but the BG Register was not updated.',
+      'error'
+    );
+  }
+}
 /* ── BG EXTENSION ── */
 async function handleExtension() {
   const date      = document.getElementById('e-date').value;
@@ -650,12 +635,31 @@ async function prepareLetter(templatePath, data, filename) {
 
 /* LOG ROW TO GOOGLE SHEETS */
 
-async function logToSheet(tabName, rowData) {
+async function logToSheet(
+  tabName,
+  rowData,
+  action = 'append'
+) {
   try {
-    await sheetsAppend(tabName, rowData);
+    if (action === 'updateCompany') {
+      await sheetsUpdateCompany(tabName, rowData);
+    } else {
+      await sheetsAppend(tabName, rowData);
+    }
+
+    console.log('Google Sheet updated:', tabName);
+
+    return true;
+
   } catch (err) {
     console.error('Failed to log to sheet:', err);
-    alert('Letter generated but the sheet was not updated: ' + err.message);
+
+    alert(
+      'Letter generated but the sheet was not updated: '
+      + err.message
+    );
+
+    return false;
   }
 }
 
