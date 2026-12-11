@@ -151,3 +151,45 @@ async function sheetsUpdateCompany(tabName, rowData) {
 
   return response;
 }
+
+
+async function markBGAsExtended(company, bgNo, cusdec) {
+
+  const result = await sheetsGet(CONFIG.TABS.new);
+  const rows = result.data;
+
+  const normalize = value =>
+    String(value ?? '').trim().toLowerCase();
+
+  const matchingRows = [];
+
+  for (let i = 2; i < rows.length; i++) {
+
+    const row = rows[i];
+
+    if (
+      normalize(row[1]) === normalize(company) &&
+      normalize(row[7]) === normalize(bgNo) &&
+      normalize(row[4]) === normalize(cusdec)
+    ) {
+      matchingRows.push(i + 1);
+    }
+  }
+
+  if (matchingRows.length !== 1) {
+    throw new Error(
+      'Expected exactly one matching original BG record.'
+    );
+  }
+
+  const sheetRow = matchingRows[0];
+
+  const url = sheetsRangeUrl(
+    CONFIG.TABS.new,
+    `K${sheetRow}`
+  ) + '?valueInputOption=RAW';
+
+  return await sheetsRequest(url, 'PUT', {
+    values: [['Yes']]
+  });
+}

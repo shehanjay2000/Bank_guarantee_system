@@ -509,9 +509,29 @@ async function handleExtension() {
       row.bg_no,
       row.amount
     ];
-    const result = await logToSheet(CONFIG.TABS.extension, sheetRow);
-    if (result !== true) allRowsLogged = false;
-    if (result === 'sent') hasUnverifiedRows = true;
+    
+  const result = await logToSheet(CONFIG.TABS.extension, sheetRow);
+
+  if (result === true) {
+    try {
+      await markBGAsExtended(
+        sheetRow[1],
+        sheetRow[6],
+        sheetRow[4]
+      );
+    } catch (err) {
+      console.error('Failed to update BG extension status:', err);
+
+      alert(
+        'Extension saved, but the original BG status ' +
+        'could not be updated. Do not submit the extension again.'
+      );
+    }
+  }
+
+  if (result !== true) allRowsLogged = false;
+  if (result === 'sent') hasUnverifiedRows = true;
+
   }
 
   showToast(
