@@ -4,8 +4,21 @@ let bgCompanySuggestionsPromise = null;
 
 document.addEventListener('DOMContentLoaded', () => {
   loadBGCompanySuggestions();
-  document.getElementById('n-company')?.addEventListener('focus', loadBGCompanySuggestions);
+
+  const companyFields = [
+    'n-company',
+    'e-company',
+    'r-company'
+  ];
+
+  companyFields.forEach(id => {
+    document.getElementById(id)?.addEventListener(
+      'focus',
+      loadBGCompanySuggestions
+    );
+  });
 });
+
 
 function loadBGCompanySuggestions() {
   const input = document.getElementById('n-company');
@@ -21,7 +34,7 @@ function loadBGCompanySuggestions() {
     if (!Array.isArray(result?.data)) throw new Error('The BG Register did not return data.');
 
     const names = new Map();
-    result.data.slice(1).forEach(row => {
+    result.data.slice(2).forEach(row => {
       const name = String(row?.[1] ?? '').trim();
       if (name && !names.has(name.toLocaleLowerCase())) {
         names.set(name.toLocaleLowerCase(), name);
