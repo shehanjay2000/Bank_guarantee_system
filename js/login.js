@@ -1,7 +1,9 @@
 import { auth, firebaseConfigured } from './firebase.js';
 import {
   onAuthStateChanged,
-  signInWithEmailAndPassword
+  signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup
 } from 'https://www.gstatic.com/firebasejs/12.5.0/firebase-auth.js';
 
 const loginForm = document.getElementById('login-form');
@@ -13,6 +15,21 @@ const requestedPage = new URLSearchParams(window.location.search).get('next') ||
 const destination = /^(app|report)\.html(\?.*)?$/.test(requestedPage) ? requestedPage : 'app.html';
 
 const showPage = () => { document.documentElement.style.visibility = 'visible'; };
+
+const TOKEN_KEY = 'bg_token';
+const hasSheetsToken = () => {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null');
+    return !!(t && t.expires > Date.now() + 60000);
+  } catch (e) { return false; }
+};
+
+if (firebaseConfigured) {
+  onAuthStateChanged(auth, (user) => {
+    if (user && hasSheetsToken()) window.location.replace(destination);
+    else showPage();
+  });
+}
 
 if (firebaseConfigured) {
   onAuthStateChanged(auth, (user) => {
@@ -62,4 +79,22 @@ loginForm.addEventListener('submit', async (event) => {
 
 loginForm.addEventListener('input', () => {
   if (firebaseConfigured) formMessage.textContent = '';
+});
+
+document.getElementById('google-signin').addEventListener('click', async () => {
+  formMessage.textContent = '';
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+    provider.setCustomParameters({ hd: 'boi.lk' });
+    const result = await signInWithPopup(auth, provider);
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    sessionStorage.setItem(TOKEN_KEY, JSON.stringify({
+      value: cred.accessToken,
+      expires: Date.now() + 55 * 60 * 1000
+    }));
+    window.location.replace(destination);
+  } catch (error) {
+    formMessage.textContent = 'Google sign-in failed: ' + (error.code || error.message);
+  }
 });

@@ -1,21 +1,18 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.5.0/firebase-app.js';
 import { getAuth } from 'https://www.gstatic.com/firebasejs/12.5.0/firebase-auth.js';
 
-// Firebase web config is public app metadata, not a secret. Restrict this key
-// in Google Cloud and secure data with Firebase Security Rules.
-export const firebaseConfig = {
-  apiKey: "AIzaSyD95KdLBtELyvvCabe4svymBGi5Ezupybg",
-  authDomain: "bankguaranteeapp.firebaseapp.com",
-  projectId: "bankguaranteeapp",
-  storageBucket: "bankguaranteeapp.firebasestorage.app",
-  messagingSenderId: "836104418127",
-  appId: "1:836104418127:web:a676433a2b5acf98558b3a",
-  measurementId: "G-B0CBRZDEZZ"
+const firebaseConfig = {
+  apiKey: "AIzaSyCepp0xPbU7Ra-BXG3Y6S_fIqh_I8n7-Yk",
+  authDomain: "bankguarantee-5df47.firebaseapp.com",
+  projectId: "bankguarantee-5df47",
+  storageBucket: "bankguarantee-5df47.firebasestorage.app",
+  messagingSenderId: "67541835249",
+  appId: "1:67541835249:web:0d3ee26263f66fdc923850",
+  measurementId: "G-65C3N9VYZ8"
 };
 
-export const firebaseConfigured = Object.values(firebaseConfig).every((value) =>
-  value && !value.includes('YOUR_')
-);
+// login.js checks this before trying to sign in
+export const firebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
-export const firebaseApp = firebaseConfigured ? initializeApp(firebaseConfig) : null;
-export const auth = firebaseApp ? getAuth(firebaseApp) : null;
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
