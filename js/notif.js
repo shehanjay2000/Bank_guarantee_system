@@ -17,8 +17,8 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 /* MAIN CHECK FUNCTION */
 async function checkExpiringBGs() {
-  // Fetch BG Register tab using JSONP to avoid browser CORS restrictions.
-  const result = await sheetsGet(CONFIG.TABS.new);
+  // Fetch BG Register tab using JSONP 
+  const result = await fetchSheetData(CONFIG.TABS.new);
  
   if (result.error) throw new Error(result.error);
 

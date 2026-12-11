@@ -1,4 +1,3 @@
-import { auth, firebaseConfigured } from './firebase.js';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
